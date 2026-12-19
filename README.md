@@ -20,6 +20,12 @@
 
 取得時にアプリは実行されません。有効化したファイルは端末に残り、原稿ごとの記録は接続先のサーバーに保存されます。外部アプリの記録はファイルの内容で区別されます。内蔵版や内容を変更した版には自動で引き継がれません。作業中の記録を読むには元の版に戻ります。
 
+## 本ごとに説明の深さを変える
+
+［本］で［目次］に読者と到達点を、［書き方］に文体・記法と既習事項・説明の深さを記録します。たとえば「一次関数は既習。絶対値は符号が変わるところを一度展開する」と書いてから、「この章の例を推敲して」と頼めます。既習の範囲を変えれば、同じ例でも、三角不等式の等号条件を使った短い説明を選べます。
+
+手引きは依頼と原稿ごとの指定を優先します。指定がない所では、定義は同じ本の定義、証明は既存の証明と比べます。根拠をたどれなかった箇所は提案に添えて報告するよう促しています。採用前に本文と出典を確認してください。
+
 ## 会話と原稿
 
 たとえば読解では、［材料］で該当範囲を選んでから「この節の仮定を一つずつ挙げ、結論との関係を説明して」と頼めます。出典をメモしただけでは、その資料の本文は渡りません。原稿の変更案は差分を読み、出典と照合してから採用します。
@@ -83,7 +89,7 @@ Fork に対応したクライアントと、端末でログイン済みの GitHu
 
 ## 出典とライセンス
 
-fuzukue v3 の内蔵アプリを収録しています。読解の関係図、カード ID による参照、査読対象の版の記録は、Yoshihito Nakajima の [labo-skills](https://github.com/yoshihito-nakajima/labo-skills) と [fuzukue](https://github.com/yoshihito-nakajima/fuzukue) の設計を参考にしました。
+fuzukue v3 の内蔵アプリを収録しています。読解の関係図、カード ID による参照、査読対象の版の記録は、Yoshihito Nakajima の [labo-skills](https://github.com/yoshihito-nakajima/labo-skills) と [fuzukue](https://github.com/yoshihito-nakajima/fuzukue) の設計を参考にしました。執筆と推敲の指針は [本の執筆規則](https://github.com/yoshihito-nakajima/labo-skills/blob/97d29fea823e8167887687763f8d9441a49a305b/skills/book-harness/references/writing-rules.md) と [数学の説明](https://github.com/yoshihito-nakajima/labo-skills/blob/97d29fea823e8167887687763f8d9441a49a305b/skills/mathematical-exposition/references/mathematical-substance.md) を参考にしています。
 
 Copyright (c) 2026 the fuzukue contributors
 
