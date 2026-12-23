@@ -31,6 +31,17 @@
 
 資料の一覧やリンクを渡しても、リンク先の本文は自動では選択されません。［研究］の査読記録にある版番号は、問い・仮説・記録済みの根拠の変更を追うものです。原稿や資料の版は別に照合します。
 
+## 条件を一つ変えて判断を比べる
+
+次の例では「どちらを勧めるか、決め手と一緒に教えて」と頼みます。材料を変えたとき、勧める案もその理由に沿って変わるかを見ます。
+
+| 場面 | 最初の判断 | 条件を変えたとき |
+| --- | --- | --- |
+| 研究で「連続する」という条件を外せるか調べる | 連続する三整数の検算を増やすより、1、2、4 の和が 7 になる反例を示す。これで条件を単に外す案は退けられる。 | 三整数が等差数列なら、真ん中を n、公差を d として和は (n − d) + n + (n + d) = 3n。公差を 1 に限る必要はない。 |
+| 読解で二つの結果を「拡張」と結ぶ | 同じ結論が「正の整数」から「非負整数」へ広がれば、追加された 0 を示して結ぶ。 | 後者が「偶数」なら、1 は前者だけ、0 は後者だけに入る。適用範囲を並べて示す。 |
+| 本で同じ計算の例を二つ載せる | 条件の役割を教える節なら、二つ目をその条件が外れる例に替える。 | 手順の習熟を目指す演習なら、数値だけを変えた二問目を残す。 |
+| 執筆で発表を一枚短くする | 二枚が同じ結論を同じ条件で説明するなら一枚にまとめる。 | 二枚目が結論の逆転する条件を示すなら、その条件と結果を残し、重複する導入を削る。 |
+
 ## 改善を共有する
 
 標準アプリを連携すると、変更案の［Draft PR］からこのリポジトリにファイル単位で提案できます。連携時の公開版を基準にし、版が違う場合は送信を止めます。手元のブランチで作業する場合は、変更したファイルだけをコミットして通常の GitHub Pull Request を作成する方法もあります。変更した規則、架空の入力、変更前後の違いを書いてください。採用後は［連携する版を更新］でスキルを取り込めます。作業コピーを指定した場合はそのファイル、次に個人用の変更が優先されます。
@@ -39,10 +50,11 @@
 
 ## 参考にした手引き
 
-執筆の構成・用語・読者の想定、証拠の適用範囲、方法論文の読解、査読の版管理について、次の資料を照合し、アプリの選択資料・原稿・差分確認の仕組みに合わせて新たに記述しました。
+Yoshihito Nakajima 氏の研究・執筆環境での資料の整理、調査の引き継ぎ、点検結果の扱いを参考にしました。次の公開資料とも照合し、アプリの選択資料・原稿・差分確認の仕組みに合わせて判断の目安と例を書き起こしました。
 
 - Yoshihito Nakajima 氏の [labo-skills](https://github.com/yoshihito-nakajima/labo-skills/tree/97d29fea823e8167887687763f8d9441a49a305b/skills) の mathematical-exposition、writing-harness、literature-harness、research-management、research-exploration
 - 同氏の[資料の保存範囲](https://github.com/yoshihito-nakajima/labo-skills/blob/97d29fea823e8167887687763f8d9441a49a305b/skills/labo-git/references/placement.md)、[公開用の例の作り方](https://github.com/yoshihito-nakajima/labo-skills/blob/97d29fea823e8167887687763f8d9441a49a305b/skills/labo-pr/references/publication-gate.md)、[査読対象と前提の選び方](https://github.com/yoshihito-nakajima/labo-skills/blob/97d29fea823e8167887687763f8d9441a49a305b/skills/book-harness/references/intake-review.md)
+- 同氏の[先行研究との比較](https://github.com/yoshihito-nakajima/labo-skills/blob/00acf1156f65adeb11019f4313372acf7ad1586c/skills/reading-reference/references/research-positioning.md)、[数学の講義での説明と修正](https://github.com/yoshihito-nakajima/labo-skills/blob/00acf1156f65adeb11019f4313372acf7ad1586c/skills/mathematical-exposition/references/mathematical-substance.md)、[査読指摘の扱い](https://github.com/yoshihito-nakajima/labo-skills/blob/00acf1156f65adeb11019f4313372acf7ad1586c/skills/writing-harness/references/review-loop.md)
 - 同氏の [fuzukue の執筆・方法・文献・スライドの手引き](https://github.com/yoshihito-nakajima/fuzukue/tree/a032dba529f928e96ccc72a63a2a18b5663cb4a9/skills) と [文章編集・証明・文献担当の役割](https://github.com/yoshihito-nakajima/fuzukue/tree/09e8ebaaa3d016790f87f5683bf73d82a1256666/agents)
 - [momota1029/labo-skills](https://github.com/momota1029/labo-skills/tree/00acf1156f65adeb11019f4313372acf7ad1586c/skills) の paper-writing、paper-structure、research-management、book-harness
 - [momota1029/fuzukue](https://github.com/momota1029/fuzukue/tree/90a0ac8a717719bd85d30325d18b64b8e5bbafc7/skills) の各ハーネスと [アプリの状態・動作](https://github.com/momota1029/fuzukue/tree/90a0ac8a717719bd85d30325d18b64b8e5bbafc7/crates/fuzukue/src/v3/apps)
