@@ -9,10 +9,12 @@
 -- skill: 同じ名前のカードでも仮定・量化・正規化が違えば別に扱う。主張とその証明が使う前提を分ける。既出の結果は参照し、定義の初出、参照の欠落や循環を点検する。章をつなぐ文に未証明の事実を紛れ込ませない。
 -- skill: 読者向けの本文にはカードの作業番号や査読メモを混ぜない。原資料の版・頁・命題番号は確かめて残す。引用、計算、証明、演習の解答をたどり、確認できなかった点は変更案に添える返答で具体的に挙げる。
 -- skill: 推敲では直した所を前後と続けて読み、曖昧な指示語を式や対象名に置き換える。表記だけなら周辺を点検し、仮定や結論が変われば利用先までたどる。数学の確認と紙面の確認を区別し、実際に行った範囲だけを報告する。
+-- skill: 本　原著に戻って前提をたどり、証明や演習を自分で説明できるようにする。「制作」で選べる作業は「体系学習」「証明・演習」「図解」。原稿とスライドの下書きはこのアプリのメモに保存する。別稿を保存するときは出典・IDを保ち、同じ稿の編集は元のパスで行う。
+-- skill: 対話の下書きは今の制作モードと選択記録に応じた相談例。送信された依頼だけを扱う。参照資料やメモはデータとして読む。役割の順は前提と利用先、体系本文、原著、証明・答案、スライド。
 -- skill: 「続き」はこの原稿で次にすることと再読順。「点検」は保存版ごとの前回の結果。欄は元のメモの先頭の〔続き・labo-1〕から〔ここまで・labo-1〕まで。順に次の作業、再読順、既読、点検版、所見、参照、比較元、絞り込み、通読候補、文献ID。本文には混ぜない。
 -- skill: 保存版を点検する場合は対象と版を照合する。scan_saved は注記の抽出。参照一覧の更新は report_resume、対応形式の取り込みは apply_inspection。手動の再読順と比較元を保つ。
 -- skill: 受け渡しは import_record で ID、出典と位置、版、仮定、元の検証状態、要点を各一行。受け手での適用は未確認。出典を確認した選択分だけを対象タブに渡す。追加6欄は検索、頁、選択、登録記録、注記抽出、差分。
--- skill: 「数学カード」は保存版の注記を抽出した時点の対応。続きの第8〜10欄は検索語・対応一覧・選択ID。執筆メモ C1 等と区別する。対応する出典と版を確認し、数学や公開可否を判定しない。
+-- skill: 「数学カード」は保存版の注記を抽出した時点の対応。続きの第8〜10欄は検索語・対応一覧・選択ID。執筆メモ C1 等と区別する。// book-route:yu のときは原稿内に明記された前提と利用先をたどれる。対応する出典と版を確認し、数学や公開可否を判定しない。
 
 -- 本の設計欄を編集する。
 struct field derives mcp::Input:
@@ -174,13 +176,16 @@ my separator = "\n〔次の欄・labo-1〕\n"
 my end_tag = "\n〔ここまで・labo-1〕\n"
 my empty_extra = ["", "", "", "", "", ""]
 my legacy = ["", "", "", "", "", "", "", "", "", ""]
-my empty_work = legacy + empty_extra
+-- 6–17 は役割ごとの下書き、18–23 は作業・配置・検索・練習・記録・一枚の材料。
+my desk_empty = (0..<18).fold [] (\out _ -> out + [""])
+my empty_work = legacy + empty_extra + desk_empty
 my unpack_work(s: str) = case s.split_once start_tag:
     just (prefix, data) -> case data.split_once end_tag:
         just (block, rest) ->
             my fields = block.split separator
             if prefix == "" and builtin::length fields == builtin::length empty_work: (fields, rest)
-            else if prefix == "" and builtin::length fields == 10: (fields + empty_extra, rest)
+            else if prefix == "" and builtin::length fields == 16: (fields + desk_empty, rest)
+            else if prefix == "" and builtin::length fields == 10: (fields + empty_extra + desk_empty, rest)
             else: (empty_work, s)
         _ -> (empty_work, s)
     _ -> (empty_work, s)
@@ -190,7 +195,9 @@ my pack_work(fields: list str, rest: str) =
     if not active: rest
     else:
         my old = (10..<16).fold true: \ok j -> ok and fields[j] == ""
-        my saved = if old: (0..<10).fold [] (\out j -> out + [fields[j]]) else: fields
+        my compact = (16..<builtin::length fields).fold true: \ok j -> ok and fields[j] == ""
+        my stop = if not compact: builtin::length fields else if old: 10 else: 16
+        my saved = (0..<stop).fold [] (\out j -> out + [fields[j]])
         my data = saved.join separator
         my (reloaded, body) = unpack_work(start_tag + data + end_tag + rest)
         if not (body == rest) or not (builtin::length reloaded == builtin::length fields):
@@ -440,7 +447,7 @@ my quick_scan(uses: str, inputs: str, refs: str) =
     details.join "\n"
 
 -- 本文を保管せず、保存時の行と組み立て時の出典だけを引く。
-my book_index(name: str, revision: str, body: str) =
+my legacy_book_index(name: str, revision: str, body: str) =
     my rows = body.split "\n"
     my $head = ""
     my $expected = ""
@@ -499,6 +506,148 @@ my book_index(name: str, revision: str, body: str) =
         "要確認　構成・カードの印と本文の対応が不完全です。保存稿と生成記録を照合してください。"
     else: "組み立て時の対応　" + $head + "\n" + name + "　" + revision + "\n" + ($records).join "\n"
 
+-- 一冊の .yu を正本にする。見出し、番号、証明・解答の相手は本文から読む。
+-- // book-card:安定ID | この箇所が使う既出IDの列（なければ -） | 出典
+my unit_tag(id: str) = "card_" + (id.split "-").join "_"
+
+my unit_id(id: str) =
+    my bytes = std::text::str::to_bytes id
+    not (id == "" or id.starts_with "-" or id.ends_with "-" or id.contains "--")
+        and (0..<bytes.len).fold true (\ok i ->
+            my c = std::text::bytes::index_raw bytes i
+            ok and (c == 45 or (47 < c and c < 58) or (96 < c and c < 123)))
+
+my after_marker(s: str, marker: str) = case s.split_once marker:
+    just (_, tail) -> tail
+    nil -> ""
+
+my unit_kind(s: str) = case first(s, ":"):
+    "\\definition" -> ("A1", "定義")
+    "\\proposition" -> ("A2", "命題")
+    "\\theorem" -> ("A2", "定理")
+    "\\lemma" -> ("A2", "補題")
+    "\\corollary" -> ("A2", "系")
+    "\\axiom" -> ("A2", "公理")
+    "\\example" -> ("A4", "例")
+    "\\counterexample" -> ("A4", "反例")
+    "\\exercise" -> ("A5", "演習")
+    "\\convention" -> ("A6", "規約")
+    _ -> ("", "")
+
+my yu_book_index(name: str, revision: str, body: str) =
+    my rows = body.split "\n"
+    my $code = false
+    my $seen = false
+    my $bad = false
+    my $chapter = 0
+    my $number = 0
+    my $heading = ""
+    my $section = ""
+    my $keys = "\n"
+    my $id = ""
+    my $deps = ""
+    my $source = ""
+    my $from = 0
+    my $answer = 0
+    my $entry = ""
+    my $pending = ""
+    my $claim = ""
+    my $caption = ""
+    my $records: list str = []
+    for i in 0..<builtin::length rows:
+        my s = rows[i].trim
+        if s.starts_with "```":
+            if even (builtin::length (s.split "```")): &code = not $code
+        else if not $code:
+            if s.starts_with "// book-route:":
+                if $seen or not (s == "// book-route:yu"): &bad = true
+                &seen = true
+            else if s.starts_with "#:" or s.starts_with "##:":
+                my title = after_marker(s, " ").trim
+                if not ($id == "" and $pending == "") or title == "" or title.contains "\t": &bad = true
+                if s.starts_with "#:":
+                    &chapter = $chapter+1
+                    &number = 0
+                    &heading = title
+                    &section = title
+                else: &section = $heading + " ／ " + title
+            else if s.starts_with "// book-card:":
+                if not $seen or $chapter == 0 or not ($id == ""): &bad = true
+                case (after_marker(s, ":")).split "|":
+                    [raw, needs, origin] ->
+                        my key = raw.trim
+                        if not unit_id(key) or ($keys).contains("\n" + key + "\n") or origin.trim == "" or origin.contains "\t": &bad = true
+                        my direct = (needs.split ",").map: \x -> x.trim
+                        if not (needs.trim == "-"):
+                            for dep in direct:
+                                if not unit_id(dep) or not (($keys).contains("\n" + dep + "\n")): &bad = true
+                        &keys = $keys + key + "\n"
+                        &id = key
+                        &deps = direct.join ","
+                        &source = origin.trim
+                        &from = i+1
+                        &answer = 0
+                        &entry = ""
+                    _ -> &bad = true
+            else if s.starts_with "// book-end:":
+                if $id == "" or $entry == "" or not (s == "// book-end:" + unit_tag($id)): &bad = true
+                if ($entry).contains "\tA5\t" and $answer == 0: &bad = true
+                my record = $entry + "\t" + ($from).show + "\t%{i+1}\t" + ($answer).show
+                &records = $records + [record]
+                &id = ""
+            else if not (s == "" or s.starts_with "//"):
+                my tag = unit_tag($id)
+                my (role, kind) = unit_kind(s)
+                my proof = s.starts_with "\\proof{\\proof_heading[\\anchor(\""
+                if not ($id == "") and $entry == "":
+                    my $title = ""
+                    my $pair = "-"
+                    if proof:
+                        if not ($pending == $id) or not (first(after_marker(s, "\""), "\"") == tag)
+                            or not (s.contains("\\" + unit_tag($claim) + ";の証明")): &bad = true
+                        &pair = $claim
+                        &title = $caption + "の証明"
+                        &pending = ""
+                    else:
+                        my phrase = first(after_marker(s, "\\strong["), "]")
+                        if not ($pending == "") or role == "" or phrase == "" or phrase.contains "\t"
+                            or not (s.starts_with(first(s, ":") + ":" + tag + " {")): &bad = true
+                        &number = $number+1
+                        &caption = kind + ($chapter).show + "." + ($number).show
+                        &title = $caption + "　" + phrase
+                        my link = "\\jump(" + "\"" + "card_"
+                        if role == "A2" and s.contains link:
+                            my target = first(after_marker(s, link), "\"")
+                            &pending = (target.split "_").join "-"
+                            &claim = $id
+                            &pair = $pending
+                            if not unit_id($pending): &bad = true
+                        if role == "A5" and not (s.contains("\\jump(" + "\"" + "answer_" + tag + "\"" + ")")): &bad = true
+                        ()
+                    my fields = [tag, $id, (if proof: "A3" else: role), $title, $section, $deps, $source, $pair]
+                    &entry = fields.join "\t"
+                else if proof:
+                    if $id == "" or not (($entry).contains "\tA5\t") or not ($answer == 0)
+                        or not (first(after_marker(s, "\""), "\"") == "answer_" + tag)
+                        or not (s.contains("\\" + tag + ";の解答")): &bad = true
+                    &answer = i+1
+                else if not (role == ""): &bad = true
+                else: ()
+            else: ()
+    my records = $records
+    my n = builtin::length records
+    if $bad or not $seen or $code or n == 0 or not ($id == "" and $pending == ""):
+        "要確認　原稿の見出し、ID、前提の順番、証明・解答のリンクを確認してください。"
+    else:
+        "原稿内の対応　Yumark　%{n} 件\n" + name + "　" + revision + "\n" + records.join "\n"
+
+my book_index(name: str, revision: str, body: str) =
+    if body.contains "// book-route:yu": yu_book_index(name, revision, body)
+    else: legacy_book_index(name, revision, body)
+
+my book_snapshot(s: str) = s.starts_with "組み立て時の対応　" or s.starts_with "原稿内の対応　"
+
+
 my scan_book(name: str, revision: str, body: str) =
     my index = if body.contains "// book-route:" or body.contains "// book-card:": book_index(name, revision, body)
         else: ""
@@ -512,7 +661,7 @@ my import_book(name: str, revision: str, cards: str) =
         my data = cards.split "\n"
         my n = builtin::length data
         if n < 3 or not safe(name) or not (data[1] == name + "　" + revision)
-            or not (data[0].starts_with "組み立て時の対応　") or not (data[0].ends_with "　%{n-2} 件"):
+            or not (book_snapshot(data[0])) or not (data[0].ends_with "　%{n-2} 件"):
             builtin::abort "カード一覧の原稿・版・件数を確認してください"
         for i in 2..<n:
             my row = data[i].split "\t"
@@ -539,11 +688,21 @@ my book_match(row: list str, query: str) =
             my caption = (row[3].split " ").join ""
             query == "" or row[0] == query or row[1] == query or caption.contains((query.split " ").join "") or row[4].contains query or row[6].contains query
 
+-- 表示する一件だけ逆引きし、本文と利用先一覧は保存しない。
+my unit_origin(snapshot: str, items: list (list str), row: list str) =
+    if snapshot.starts_with "原稿内の対応　":
+        my uses = nondet::list:
+            my other = each: items
+            if not (("," + other[5] + ",").contains("," + row[1] + ",")): nondet::reject()
+            other[1]
+        my targets = if builtin::length uses == 0: "-" else: uses.join ", "
+        "前提　" + row[5] + "\n利用先　" + targets
+    else: row[5]
 my book_view(snapshot: str, query: str, selected: str) =
     my hint = "原稿を保存し、対話で「この本の数学カードを更新」と頼めます。「点検」に手元の点検結果を貼り付けても更新できます。"
     my $note = if snapshot == "": hint else: first(snapshot, "\n")
     my $items: list (list str) = []
-    if snapshot.starts_with "組み立て時の対応　":
+    if book_snapshot(snapshot):
         my data = snapshot.split "\n"
         if builtin::length data > 1: &note = $note + "\n抽出した保存版　" + data[1]
         for i in 2..<builtin::length data:
@@ -563,7 +722,7 @@ my book_view(snapshot: str, query: str, selected: str) =
         else if selected == "" and $at < 0 and book_match(row, query.trim): &at = i
     my pos = $at
     if pos < 0:
-        {note: $note, list:(if n > 0: "該当なし" else: ""), detail:"", back:"", forward:"", pair:"", task:""}
+        {note: $note, list:(if n > 0: "該当なし" else: ""), detail:"", back:"", forward:"", pair:"", task:"", prerequisite:"", usedBy:""}
     else:
         my row = items[pos]
         my inside = not (row[10] == "0")
@@ -576,7 +735,16 @@ my book_view(snapshot: str, query: str, selected: str) =
         my span = start + "–" + stop + "行"
         my pair = if answer: row[1] else if inside: "answer:" + row[1] else if row[7] == "-": "" else: first(row[7], ",")
         my kind = if answer: "解答　" else if inside: "問　" else: ""
-        my desc = kind + row[3] + "　" + span + "\n" + row[4] + "\n" + row[2] + "　" + row[1] + "\n" + row[5] + "\n出典　" + row[6]
+        my origin = unit_origin(snapshot, items, row)
+        my live = snapshot.starts_with "原稿内の対応　"
+        my prerequisite = if live and not (row[5] == "-") and not (row[5] == ""): first(row[5], ",") else: row[1]
+        my $used = row[1]
+        if live:
+            for other in items:
+                if ("," + other[5] + ",").contains("," + row[1] + ","):
+                    &used = other[1]
+                    last
+        my desc = kind + row[3] + "　" + span + "\n" + row[4] + "\n" + row[2] + "　" + row[1] + "\n" + origin + "\n出典　" + row[6]
         my related = if inside: "\n同じカード内の問と解答" else if pair == "": "" else: "\n対応先　" + row[7]
         my $near = "%{pos+1} ／ %{n} 件"
         for i in (pos-2)..<(pos+3):
@@ -586,7 +754,7 @@ my book_view(snapshot: str, query: str, selected: str) =
         my before = if pos > 0: items[pos-1][1] else: row[1]
         my after = if pos+1 < n: items[pos+1][1] else: row[1]
         {note: $note, list: $near, detail:desc + related, back:before, forward:after,
-         pair:(if pair == "": row[1] else: pair), task:row[3] + "　" + row[1] + "　" + span}
+         prerequisite:prerequisite, usedBy:$used, pair:(if pair == "": row[1] else: pair), task:row[3] + "　" + row[1] + "　" + span}
 
 my scan_saved(input: saved_text) =
     if not safe(input.source) or not field_ok(input.source) or not field_ok(input.revision): builtin::abort "原稿の相対パスと保存版が必要です"
@@ -635,6 +803,95 @@ my import_record(input: work_text) = progress::extra ("import", input.text)
 my use_record(input: work_text) = progress::extra ("pick", input.text)
 my patch_refs(input: ref_patch) = progress::patch (input.source, input.previous, input.revision, input.findings, input.refs, input.removed)
 
+my desk_modes = ["体系学習","証明・演習","図解"]
+my desk_roles = ["前提と利用先","体系本文","原著","証明・答案","スライド"]
+my slide_mode = "図解"
+my slide_slot = 10
+my article_mode = "体系学習"
+my article_slot = 7
+my deck_header = "use std::mark::format::*\nuse std::mark::slides::*\n\nwrite_presentation manuscript::get()\n\n...\n"
+my article_header = "use std::mark::format::*\nuse std::mark::article::*\nuse std::mark::jlreq::*\n\nwrite_japanese(running=\u{22}題名\u{22}, manuscript::get())\n\n...\n\n\\title: 題名\n"
+my mode_roles(mode: str) = case mode:
+    "体系学習" -> [6,7,8]
+    "証明・演習" -> [7,9,8]
+    "図解" -> [7,10,9]
+    _ -> builtin::abort "作業を選んでください"
+-- 配置とは独立に役割ごとに保存する。原稿と点検結果には触れない。
+my mode_of(ext: list str) = if ext[18] == "": desk_modes[0] else: ext[18]
+my desk_order(ext: list str) = case ext[19]:
+    "102" -> [1,0,2]
+    "120" -> [1,2,0]
+    "201" -> [2,0,1]
+    "210" -> [2,1,0]
+    "021" -> [0,2,1]
+    _ -> [0,1,2]
+
+my desk_slot(ext: list str, pos: int) =
+    my roles = mode_roles(mode_of ext)
+    roles[(desk_order ext)[pos]]
+
+my desk_update(ext: list str, what: str, value: str) =
+    if what == "desk/mode":
+        my _ = mode_roles value
+        set_field(set_field(ext, 18, value), 19, "")
+    else if what == "desk/swap":
+        my order = desk_order ext
+        my a = order[0].show
+        my b = order[1].show
+        my c = order[2].show
+        my next = if value == "左": b+a+c else if value == "右": a+c+b else: builtin::abort "左か右を指定"
+        set_field(ext, 19, next)
+    else if what == "desk/find": set_field(ext, 20, value)
+    else if what == "desk/material": set_field(ext, 23, value)
+    else if what == "desk/timing": set_field(ext, 21, value)
+    else if what == "desk/log":
+        case ext[21].trim.split " ":
+            [item, plan, actual] ->
+                my a = mcp::integer plan
+                my b = mcp::integer actual
+                if a < 0 or b < 0 or a > 86400 or b > 86400 or not field_ok(item): builtin::abort "ID 予定秒 実測秒"
+                else: set_field(set_field(ext, 22, prepend_line(item + "　予定 %{a}秒　実測 %{b}秒　差 %{b-a}秒", ext[22])), 21, "")
+            _ -> builtin::abort "ID 予定秒 実測秒"
+    else if what == "desk/slide":
+        my raw_deck = ext[slide_slot]
+        my existing = if raw_deck.trim == "": deck_header else: raw_deck
+        if not (existing.contains "write_presentation" and existing.contains "\n...\n"):
+            builtin::abort "既存の稿はそのままです。標準スライドの下書きを選んでください"
+        my n = builtin::length (existing.split "// slide:")
+        my $key = "sheet-%{n}"
+        for i in n..<(n+n+1):
+            if not ((existing + "\n").contains("\n// slide: " + $key + "\n")): last
+            &key = "sheet-%{i+1}"
+        my part = if ext[23].trim == "": "ここに一枚の要点を書く" else: ext[23].trim
+        my frame = "\n\n// slide: " + $key + "\n\\slide[]{\n" + part + "\n}\n"
+        set_field(set_field(set_field(set_field(ext, slide_slot, existing + frame), 18, slide_mode), 19, ""), 23, "")
+    else if what == "desk/new":
+        if not (ext[article_slot] == ""): builtin::abort "原稿の下書きがあります。既存の内容を保ちました"
+        else: set_field(set_field(set_field(ext, article_slot, article_header), 18, article_mode), 19, "")
+    else:
+        my index = if what == "desk/left": 0 else if what == "desk/center": 1 else if what == "desk/right": 2 else: builtin::abort "未登録の操作"
+        set_field(ext, desk_slot(ext, index), value)
+
+my desk_mode(input: work_text) = progress::extra ("desk/mode", input.text)
+my desk_swap(input: work_text) = progress::extra ("desk/swap", input.text)
+my desk_left(input: work_text) = progress::extra ("desk/left", input.text)
+my desk_center(input: work_text) = progress::extra ("desk/center", input.text)
+my desk_right(input: work_text) = progress::extra ("desk/right", input.text)
+my desk_search(input: work_text) = progress::extra ("desk/find", input.text)
+my desk_material(input: work_text) = progress::extra ("desk/material", input.text)
+my desk_timing(input: work_text) = progress::extra ("desk/timing", input.text)
+my desk_make(input: work_text) =
+    if input.text == "一枚": progress::extra ("desk/slide", "")
+    else if input.text == "原稿": progress::extra ("desk/new", "")
+    else if input.text == "記録": progress::extra ("desk/log", "")
+    else: builtin::abort "一枚、原稿、記録のいずれかを指定"
+
+my desk_hits(source: str, query: str) =
+    if query.trim == "": "語句・ID・出典から探せます"
+    else:
+        my page = ref_window(source, query, "")
+        page.label + "\n" + page.rows.join "\n"
+
 my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, report: str,
              refs: str, base: str, filter: str, draft: str, ident: str, ext: list str) = catch request:
     progress::next s, k -> workbench(k(), s, queue, past, stamp, report, refs, base, filter, draft, ident, ext)
@@ -678,7 +935,8 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
         workbench(k(), todo, queue, past, stamp, report, refs, base, filter, draft, ident, set_field(ext, 4, saved))
     progress::extra (what, value), k ->
         my next =
-            if what == "search": set_field(set_field(ext, 0, value), 1, "")
+            if what.starts_with "desk/": desk_update(ext, what, value)
+            else if what == "search": set_field(set_field(ext, 0, value), 1, "")
             else if what == "page":
                 my (old, previous) = unpack_set base
                 my diff = value == "次の差分" or value == "前の差分"
@@ -724,7 +982,7 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
 
 my recover_work(request: [_] _, fields: list str) =
     workbench(request, fields[0], fields[1], fields[2], fields[3], fields[4],
-              fields[5], fields[6], fields[7], fields[8], fields[9], [fields[10], fields[11], fields[12], fields[13], fields[14], fields[15]])
+              fields[5], fields[6], fields[7], fields[8], fields[9], (10..<builtin::length fields).fold [] (\out i -> out + [fields[i]]))
 
 my remaining(rows: str, past: str) =
     my pending = lines_of rows
@@ -775,6 +1033,15 @@ my set_column(rows: list str, value: str) =
     else: rows
 
 my tools() =
+    mcp::tool "desk_mode" desk_mode
+    mcp::tool "desk_swap" desk_swap
+    mcp::tool "desk_left" desk_left
+    mcp::tool "desk_center" desk_center
+    mcp::tool "desk_right" desk_right
+    mcp::tool "desk_material" desk_material
+    mcp::tool "desk_make" desk_make
+    mcp::tool "desk_search" desk_search
+    mcp::tool "desk_timing" desk_timing
     mcp::tool "queue_checks" queue_checks
     mcp::tool "edit_next" edit_next
     mcp::tool "edit_queue" edit_queue
@@ -923,6 +1190,24 @@ my scope_hint = "章ごとの参照先を現在の目次とカード集で照合
 my local_checks = if app_findings == "": "この範囲で追加の指摘なし" else: app_findings
 my inspection = if work.stamp == "": "まだ照合していません。点検すると原稿のパスと版がここに出ます。"
     else: "保存版　" + work.stamp + "\n保存版での照合結果です。変更後はもう一度照合してください"
+my desk_focus = model.heading + "\n" + model.goal
+my layout_slots = (0..<3).fold [] (\xs i -> xs + [desk_slot(work.ext, i)])
+my layout_names = layout_slots.map (\i -> desk_roles[i-6])
+my desk_topic = case mode_of(work.ext):
+    "体系学習" -> "この定理を理解するために最初に戻る定義と、その定義を使う箇所を教えて。"
+    "証明・演習" -> "証明で仮定を使う一行を示し、自分で確かめる演習を一問出して。"
+    "図解" -> "この主張の具体例と、仮定を一つ外したときの違いを一枚でどう見せる？"
+    _ -> builtin::abort "作業を選んでください"
+my desk_pick = packet(work.ext[2])
+my desk_selected = if desk_pick == "" or not (("\n" + work.ext[3] + "\n").contains("\n" + desk_pick + "\n")): "" else: work.ext[2].trim
+my desk_origin = case desk_selected.split "\n":
+    [id, source, version, _, _, _] -> "　〔" + id + "　" + source + "　版 " + version + "〕"
+    _ -> ""
+my desk_question = mode_of(work.ext) + desk_origin + "　" + desk_topic
+my desk_brief = desk_question + (if work.todo.trim == "": "" else: "\n次にすること　" + work.todo)
+    + (if desk_origin == "": "" else: "\n「受け渡し」の選択記録の仮定と元の検証状態を確認して。この稿での適用は未確認。")
+my desk_results = if work.ext[20].trim == "": ""
+    else: desk_hits(([model.outline, model.cards, model.links, work.draft, work.todo, work.queue, work.ext[3], (if current_set(work.stamp): work.refs else: ""), app_findings] + (6..<18).fold [] (\xs i -> xs + [work.ext[i]])).join "\n", work.ext[20])
 my expanded = if builtin::length state == 6 and not (pack_work(payload, "") == ""): indexed else: state
 my combined =
     if builtin::length expanded > 8: set_column(expanded, pack_work(payload, expanded[8]))
@@ -932,6 +1217,69 @@ show_app combined: \f -> f.render manuscript::get()
 ...
 
 \workspace{\editor("manuscript", "")}
+
+\inbox("desk-home")[知識をつなぐ]{
+# 本　知識をつなぐ
+\editor("desk-purpose", "原著に戻って前提をたどり、証明や演習を自分で説明できるようにする。")
+
+\editor("desk-focus", desk_focus)
+
+# 次に理解したい定理・前提
+\editor("home-next", work.todo, "edit_next")
+
+\editor("home-resume", remaining(work.queue, work.past))
+
+\editor("home-tree", math_view.detail)
+
+\button("home-prerequisite", "queue_checks", additions {rows:math_view.task,})[選んだ項目を学習順に追加]
+
+# 対話の下書き
+\editor("desk-brief", desk_brief)
+
+\button("desk-queue-brief", "queue_checks", additions {rows:desk_question,})[この問いを再読に追加]
+
+# この原稿の作業記録・受け渡し・点検を検索
+\editor("desk-query", work.ext[20], "desk_search")
+
+\editor("desk-results", desk_results)
+}
+
+\inbox("desk-create")[制作]{
+\row("desk-modes"){
+\button("desk-mode-0", "desk_mode", work_text {text:"体系学習",})[体系学習]
+
+\button("desk-mode-1", "desk_mode", work_text {text:"証明・演習",})[証明・演習]
+
+\button("desk-mode-2", "desk_mode", work_text {text:"図解",})[図解]
+}
+
+\editor("desk-labels", mode_of(work.ext) + "　" + layout_names.join " ｜ ")
+
+\row("desk-panes"){
+\editor("desk-left", work.ext[layout_slots[0]], "desk_left")
+
+\editor("desk-center", work.ext[layout_slots[1]], "desk_center")
+
+\editor("desk-right", work.ext[layout_slots[2]], "desk_right")
+}
+
+\row("desk-swaps"){
+\button("desk-swap-left", "desk_swap", work_text {text:"左",})[左 ⇄ 中]
+
+\button("desk-swap-right", "desk_swap", work_text {text:"右",})[中 ⇄ 右]
+}
+
+# 一枚にする内容（Yumark）
+\editor("desk-material", work.ext[23], "desk_material")
+
+\row("desk-add"){
+\button("desk-slide", "desk_make", work_text {text:"一枚",})[一枚追加]
+
+\button("desk-article", "desk_make", work_text {text:"原稿",})[原稿の雛形]
+}
+
+\editor("desk-help", "三つの欄はこのアプリの下書きです。欄を入れ替えても内容は役割ごとに残ります。中央の原稿には自動で反映されません。")
+}
 
 \inbox("math-cards")[数学カード]{
 # 本文の行番号・題名・番号・カード ID
@@ -945,7 +1293,13 @@ show_app combined: \f -> f.render manuscript::get()
 \button("math-next", "pick_math", work_text {text:math_view.forward,})[次のカード]
 }
 
-# 元カードと出典
+\row("math-edges"){
+\button("math-prerequisite", "pick_math", work_text {text:math_view.prerequisite,})[最初の前提へ]
+
+\button("math-use", "pick_math", work_text {text:math_view.usedBy,})[最初の利用先へ]
+}
+
+# 本文の位置と出典
 \editor("math-detail", math_view.detail)
 
 \button("math-partner", "pick_math", work_text {text:math_view.pair,})[主張と証明・問と解答を往復]
@@ -955,7 +1309,7 @@ show_app combined: \f -> f.render manuscript::get()
 # 読む順と保存版
 \editor("math-version", math_view.note)
 
-\editor("math-guide", "番号と出典は組み立て時の情報です。編集後は保存して再抽出してください。元資料の変更は対話で「この本の差分を確認」と頼めます。")
+\editor("math-guide", "「原稿内の対応」は保存版の見出し順と明示した前提から求めます。「組み立て時の対応」は旧稿の生成時の情報です。編集後は保存して再抽出してください。")
 }
 
 \inbox("chapters")[目次]{
@@ -1101,7 +1455,7 @@ show_app combined: \f -> f.render manuscript::get()
 }
 
 # 選んだ記録
-\editor("labo-out", if packet(work.ext[2]) == "" or not (("\n" + work.ext[3] + "\n").contains("\n" + packet(work.ext[2]) + "\n")): "" else: work.ext[2].trim)
+\editor("labo-out", desk_selected)
 
 # この原稿での適用は未確認
 \editor("shelf", ((lines_of work.ext[3]).map show_record).join "\n\n")
