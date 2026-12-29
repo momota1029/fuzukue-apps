@@ -311,6 +311,15 @@ my source_of(stamp: str) = case stamp.split_once "\t":
     just (name, _) -> name
     nil -> ""
 
+-- 点検前に注記だけ抽出した場合も同じ保存稿に限る。ファイル名中の全角空白は残す。
+-- 旧版ですでに両者が食い違っていれば、点検済みのパスで再抽出できる。
+my same_source(stamp: str, scanned: str, name: str) =
+    if not (stamp == ""): source_of(stamp) == name
+    else if scanned == "": true
+    else: case (first(scanned, "\n")).split_once (name + "　"):
+        just ("", revision) -> not (revision.contains "　")
+        _ -> false
+
 my current_set(stamp: str) = not (stamp == "") and not (stamp.contains "\n未完了")
 my unpack_set(s: str) = case s.split_once "\n":
     just pair -> pair
@@ -441,7 +450,7 @@ my quick_scan(uses: str, inputs: str, refs: str) =
     details.join "\n"
 
 my scan_saved(input: saved_text) =
-    if not safe(input.source) or not field_ok(input.source) or not field_ok(input.revision): builtin::abort "原稿の相対パスと保存版が必要です"
+    if not safe(input.source) or not field_ok(input.source) or not field_ok(input.revision) or input.revision.contains "　": builtin::abort "原稿の相対パスと保存版が必要です"
     else:
         my name = input.source
         case scan(input.body, 0, "", false):
@@ -596,7 +605,7 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
         my key = source.trim + "\t" + revision.trim
         if not safe(source.trim) or revision.trim == "" or findings.trim == "" or key.contains "\n" or key.contains "\r" or source.contains "\t" or revision.contains "\t":
             builtin::abort "保存した原稿名・版と点検結果が必要です"
-        else if not (stamp == "") and not (source_of(stamp) == source.trim):
+        else if not same_source(stamp, ext[4], source.trim):
             builtin::abort "前回と原稿のパスが異なります"
         else if not complete:
             workbench(k(), todo, queue, past, key + "\n未完了", findings, refs, base, filter, draft, ident, ext)
@@ -611,7 +620,8 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
             my updated = update_refs(refs, additions, removed)
             workbench(k(), todo, queue, past, source + "\t" + revision, findings, updated, base, filter, draft, ident, changed_extra(ext, base, updated))
     progress::scanned (name, revision, inputs, uses, issues), k ->
-        my known = if current_set(stamp) and source_of(stamp) == name: refs else: ""
+        if not same_source(stamp, ext[4], name): builtin::abort "前回と原稿のパスが異なります"
+        my known = if current_set(stamp): refs else: ""
         my found = if uses == "": "参照注記なし" else if inputs == "": uses else: quick_scan(uses, inputs, known)
         my saved = name + "　" + revision + "\n" + more(issues, found)
         workbench(k(), todo, queue, past, stamp, report, refs, base, filter, draft, ident, set_field(ext, 4, saved))
