@@ -928,7 +928,7 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("desk-help", "三つの欄はこのアプリの下書きです。欄を入れ替えても内容は役割ごとに残ります。中央の原稿には自動で反映されません。")
 }
 
-\inbox("study-inquiry")[問い]{
+\inbox("inquiry")[問い]{
 # 研究の問い
 \editor("question", model.question, "edit_question")
 
@@ -939,7 +939,7 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("test", model.test, "edit_test")
 }
 
-\inbox("study-evidence")[根拠]{
+\inbox("evidence")[根拠]{
 # 観察と出典（資料・版・箇所）
 \editor("observation", model.observation, "edit_observation")
 
@@ -957,7 +957,7 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("log", model.log, "edit_log")
 }
 
-\inbox("study-review")[査読]{
+\inbox("review")[査読]{
 \editor("status", status)
 
 # 対象箇所と指摘

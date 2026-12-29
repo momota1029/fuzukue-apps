@@ -999,7 +999,7 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("desk-help", "三つの欄はこのアプリの下書きです。欄を入れ替えても内容は役割ごとに残ります。中央の原稿には自動で反映されません。")
 }
 
-\inbox("study-passage")[読解]{
+\inbox("passage")[読解]{
 # 出典と位置（版・頁・節）
 \editor("location", model.location, "edit_location")
 
@@ -1028,7 +1028,7 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("notes-text", model.notes, "edit_notes")
 }
 
-\inbox("study-relations")[関係図]{
+\inbox("relations")[関係図]{
 # 資料・主張 A
 \editor("start", graph.start, "edit_start")
 
