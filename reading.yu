@@ -213,6 +213,14 @@ my prepend_line(row: str, rows: str) =
     if rows == "": row
     else: row + "\n" + rows
 
+-- 既読の後に同じ項目を追加済みなら、取り消しでは先頭に移す。
+my restore_first(row: str, queue: str) =
+    my others = nondet::list:
+        my item = each: queue.split "\n"
+        if item == row: nondet::reject()
+        item
+    prepend_line(row, others.join "\n")
+
 my enqueue(rows: str, row: str) =
     if row.trim == "" or ("\n" + rows + "\n").contains("\n" + row + "\n"): rows
     else if rows == "": row
@@ -847,7 +855,15 @@ my changed_ids(previous: str, refs: str) =
 my math_changes(ext: list str, stamp: str, base: str, refs: str) =
     my (old, previous) = unpack_set base
     if not current_set stamp or old == "" or previous == refs or ext[24] == "": ""
-    else: math_tasks(math_rows ext[24], changed_ids(previous, refs))
+    else:
+        my rows = math_rows ext[24]
+        my changed = changed_ids(previous, refs)
+        -- 保存稿の step:A は登録した一歩 A にも対応する。他の種類の注記は区別する。
+        my steps = nondet::list:
+            my id = each: math_keys rows
+            if not contains_id(changed, "step:" + id): nondet::reject()
+            id
+        math_tasks(rows, changed + steps)
 
 my math_find(rows: list str, query: str) = nondet::list:
     my row = each: rows
@@ -889,9 +905,13 @@ my math_refs(ext: list str, stamp: str, refs: str) =
         my linked = step_at(rows, id)
         my local = if linked[0] == "": "" else: "　" + flat(linked[1])
         my checked = if not current_set stamp: ""
-            else: case find_ref(refs, id):
-                just (rev, at) -> "\n　点検版 " + rev + "　" + at
-                nil -> ""
+            else:
+                my reference = case find_ref(refs, id):
+                    nil -> if linked[0] == "": nil else: find_ref(refs, "step:" + id)
+                    just pair -> just pair
+                case reference:
+                    just (rev, at) -> "\n　点検版 " + rev + "　" + at
+                    nil -> ""
         my records = (lines_of ext[3]).fold "": \out row ->
             if first(row, "\t") == id: more(out, show_record row)
             else: out
@@ -926,7 +946,6 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
     progress::push s, k -> workbench(k(), todo, (lines_of s).fold queue enqueue, past, stamp, report, refs, base, filter, draft, ident, ext)
     progress::step undo, k ->
         my src = if undo: past else: queue
-        my dest = if undo: queue else: past
         my rows = lines_of src
         if builtin::length rows == 0:
             workbench(k(), todo, queue, past, stamp, report, refs, base, filter, draft, ident, ext)
@@ -934,14 +953,13 @@ my workbench(request: [_] _, todo: str, queue: str, past: str, stamp: str, repor
             my rest = case (rows.join "\n").split_once "\n":
                 just (_, tail) -> tail
                 nil -> ""
-            my moved = prepend_line(rows[0], dest)
-            if undo: workbench(k(), todo, moved, rest, stamp, report, refs, base, filter, draft, ident, ext)
-            else: workbench(k(), todo, rest, moved, stamp, report, refs, base, filter, draft, ident, ext)
+            if undo: workbench(k(), todo, restore_first(rows[0], queue), rest, stamp, report, refs, base, filter, draft, ident, ext)
+            else: workbench(k(), todo, rest, prepend_line(rows[0], past), stamp, report, refs, base, filter, draft, ident, ext)
     progress::report (source, revision, findings, complete, versions), k ->
-        my key = source.trim + "\t" + revision.trim
-        if not safe(source.trim) or revision.trim == "" or findings.trim == "" or key.contains "\n" or key.contains "\r" or source.contains "\t" or revision.contains "\t":
+        my key = source + "\t" + revision
+        if not safe(source) or not field_ok(source) or not field_ok(revision) or findings.trim == "":
             builtin::abort "保存した原稿名・版と点検結果が必要です"
-        else if not same_source(stamp, ext[4], source.trim):
+        else if not same_source(stamp, ext[4], source):
             builtin::abort "前回と原稿のパスが異なります"
         else if not complete:
             workbench(k(), todo, queue, past, key + "\n未完了", findings, refs, base, filter, draft, ident, ext)
@@ -1263,6 +1281,7 @@ my network(request: [_] _, a: str, b: str, basis: str, chart: str) = catch reque
             my inquiry = if extras[23].trim == "": "" else: "\n問い　" + flat(extras[23])
             my line = flat(a) + arrow + flat(b) + "\n根拠　" + basis.trim + inquiry
             my updated = if chart.trim == "": line else: chart + "\n\n" + line
+            progress::extra ("desk/inquiry", "")
             network(k(), "", "", "", updated)
         else: network(k(), a, b, basis, chart)
     result -> {reading:result, start:a, finish:b, basis:basis, chart:chart}
