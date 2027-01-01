@@ -379,7 +379,7 @@ my ref_window(rows: str, query: str, number: str) =
     my stop = if n < start + page_size: n else: start + page_size
     my part = (start..<stop).fold []: \out i -> out + [found[i]]
     my label = if n == 0: "該当なし" else: "%{start+1}–%{stop} ／ %{n} 件"
-    {rows:part, label:label, number:page, end:last_page}
+    {rows:part, label:label, number:page, end:last_page, count:n}
 
 my field_ok(s: str) =
     not (s.trim == "" or s.contains "\t" or s.contains "\r" or s.contains "\n") and s == s.trim
@@ -735,6 +735,19 @@ my unit_origin(snapshot: str, items: list (list str), row: list str) =
         my targets = if builtin::length uses == 0: "-" else: uses.join ", "
         "前提　" + row[5] + "\n利用先　" + targets
     else: row[5]
+-- 新形式では本文の番号を使う。旧形式にない番号は作らず、保存版の行を添える。
+my item_destination(row: list str, live: bool) =
+    my title = if row[3].trim == "": row[1] else: row[3]
+    if live: title else: row[8] + "行　" + title
+
+my edge_destination(rows: list (list str), key: str, live: bool) =
+    my $label = ""
+    for entry in rows:
+        if key == entry[1] or key == "answer:" + entry[1]:
+            &label = (if key == entry[1]: "" else: "解答　") + item_destination(entry, live)
+            last
+    $label
+
 my book_view(snapshot: str, query: str, selected: str) =
     my hint = "原稿を保存し、対話で「この本の数学カードを更新」と頼めます。「点検」に手元の点検結果を貼り付けても更新できます。"
     my $note = if snapshot == "": hint else: first(snapshot, "\n")
@@ -759,7 +772,7 @@ my book_view(snapshot: str, query: str, selected: str) =
         else if selected == "" and $at < 0 and book_match(row, query.trim): &at = i
     my pos = $at
     if pos < 0:
-        {note: $note, list:(if n > 0: "該当なし" else: ""), detail:"", back:"", forward:"", pair:"", task:"", prerequisite:"", usedBy:""}
+        {note: $note, list:(if n > 0: "該当なし" else: ""), detail:"", back:"", forward:"", previousTitle:"", nextTitle:"", pairTitle:"", prerequisiteTitle:"", usedTitle:"", currentTitle:"", pair:"", task:"", prerequisite:"", usedBy:""}
     else:
         my row = items[pos]
         my inside = not (row[10] == "0")
@@ -788,9 +801,15 @@ my book_view(snapshot: str, query: str, selected: str) =
             if not (i < 0) and i < n:
                 my prefix = if i == pos: "▶ " else: "　"
                 &near = more($near, prefix + items[i][8] + "行　" + items[i][3])
-        my before = if pos > 0: items[pos-1][1] else: row[1]
-        my after = if pos+1 < n: items[pos+1][1] else: row[1]
+        my before = if pos > 0: items[pos-1][1] else: ""
+        my after = if pos+1 < n: items[pos+1][1] else: ""
         {note: $note, list: $near, detail:desc + related, back:before, forward:after,
+         currentTitle:item_destination(row, live),
+         pairTitle:edge_destination(items, pair, live),
+         prerequisiteTitle:(if prerequisite == row[1]: "" else: edge_destination(items, prerequisite, live)),
+         usedTitle:(if $used == row[1]: "" else: edge_destination(items, $used, live)),
+         previousTitle:(if pos > 0: item_destination(items[pos-1], live) else: ""),
+         nextTitle:(if pos+1 < n: item_destination(items[pos+1], live) else: ""),
          prerequisite:prerequisite, usedBy:$used, pair:(if pair == "": row[1] else: pair), task:row[3] + "　" + row[1] + "　" + span}
 
 my scan_saved(input: saved_text) =
@@ -839,6 +858,23 @@ my edit_record(input: work_text) = progress::extra ("edit", input.text)
 my import_record(input: work_text) = progress::extra ("import", input.text)
 my use_record(input: work_text) = progress::extra ("pick", input.text)
 my patch_refs(input: ref_patch) = progress::patch (input.source, input.previous, input.revision, input.findings, input.refs, input.removed)
+
+-- 移動先がない側では、押せる操作自体を作らない。
+my route_caption(s: str) =
+    my line = flat s
+    if line.len > 18: std::text::str::index_range_raw(line, 0, 17) + "…" else: line
+
+my route_button(key: str, action: str, value: str, prefix: str, destination: str) =
+    if destination == "": screen_fragment {packet:"",}
+    else: button key action (work_text {text:value,}) (\_ -> prefix + route_caption(destination))
+
+my range_button(key: str, diff: bool, forward: bool, rows: str, ext: list str) =
+    my page = ref_window(rows, ext[0], if diff: diff_number(ext[1]) else: first(ext[1], "/"))
+    my n = if forward: page.number+1 else: page.number-1
+    my stop = (n+1)*page_size
+    my target = if n < 0 or n > page.end: "" else: "%{n*page_size+1}–%{if stop < page.count: stop else: page.count} 件"
+    my action = (if forward: "次" else: "前") + (if diff: "の差分" else: "")
+    route_button(key, "ref_page", action, (if forward: "→ " else: "← ") + (if diff: "差分 " else: "参照 "), target)
 
 my desk_modes = ["体系学習","証明・演習","図解"]
 my desk_roles = ["数学的な参照","体系本文","原著","証明・答案","スライド","知識体系"]
@@ -1020,16 +1056,20 @@ my math_history(ext: list str, back: bool) =
                 my previous = if ext[25] == "": ext[to] else: prepend_line(ext[25], ext[to])
                 set_field(set_field(next, to, previous), 25, id)
 
-my math_move(ext: list str, forward: bool) =
+my math_destination(ext: list str, forward: bool) =
     my ids = math_sequence ext
     my n = builtin::length ids
-    my $target = ext[25]
+    my $target = ""
     for i in 0..<n:
         if ids[i] == ext[25]:
             if forward and i+1 < n: &target = ids[i+1]
             else if not forward and 0 < i: &target = ids[i-1]
             last
-    if $target == "": ext else: math_jump(ext, $target)
+    $target
+
+my math_move(ext: list str, forward: bool) =
+    my target = math_destination(ext, forward)
+    if target == "": ext else: math_jump(ext, target)
 
 my math_reorder(ext: list str, down: bool) =
     my rows = math_rows ext[24]
@@ -1082,6 +1122,11 @@ my math_update(ext: list str, what: str, value: str) =
     else if what == "math/search": set_field(ext, 35, value)
     else if what == "math/order": set_field(ext, 34, value)
     else if what == "math/schedule": set_field(ext, 36, value)
+    else if what == "math/retrace":
+        my trail = lines_of ext[27]
+        my count = mcp::integer value
+        if count < 1 or count > builtin::length trail: builtin::abort "証明ステップの履歴を確認してください"
+        else: (0..<count).fold ext (\state _ -> math_history(state, true))
     else if what == "math/go": math_jump(ext, value.trim)
     else if what == "math/left": math_write_pane(ext, 0, value)
     else if what == "math/center": math_write_pane(ext, 1, value)
@@ -1124,6 +1169,7 @@ my math_update(ext: list str, what: str, value: str) =
     else: builtin::abort "未登録の証明操作です"
 
 my math_command(input: work_text) = progress::extra ("math/action", input.text)
+my math_retrace(input: work_text) = progress::extra ("math/retrace", input.text)
 my math_go(input: work_text) = progress::extra ("math/go", input.text)
 my math_id(input: work_text) = progress::extra ("math/id", input.text)
 my math_search(input: work_text) = progress::extra ("math/search", input.text)
@@ -1424,6 +1470,7 @@ my set_column(rows: list str, value: str) =
 
 my tools() =
     mcp::tool "math_command" math_command
+    mcp::tool "math_retrace" math_retrace
     mcp::tool "math_go" math_go
     mcp::tool "math_id" math_id
     mcp::tool "math_search" math_search
@@ -1601,6 +1648,11 @@ my inspection = if work.stamp == "": "まだ照合していません。点検す
 my desk_focus = model.heading + "\n" + model.goal
 my layout_slots = (0..<3).fold [] (\xs i -> xs + [desk_slot(work.ext, i)])
 my layout_names = layout_slots.map (\i -> desk_roles[i-6])
+my desk_overview = case mode_of(work.ext):
+    "体系学習" -> "動機・定義・例・命題・利用先"
+    "証明・演習" -> "仮定・証明の段階・演習"
+    "図解" -> "概念と具体例・反例・前提"
+    _ -> "概要"
 my desk_topic = case mode_of(work.ext):
     "体系学習" -> "この定理を理解するために最初に戻る定義と、その定義を使う箇所を教えて。"
     "証明・演習" -> "証明で仮定を使う一行を示し、自分で確かめる演習を一問出して。"
@@ -1626,6 +1678,17 @@ my book_pane(role: str) =
         "スライド" -> "一枚にする内容を下で選びます。"
         _ -> math_view.detail
     if content == "": role else: role + "\n" + content
+
+my chapter_destination(key: str, forward: bool) =
+    my n = if forward: model.current+1 else: model.current-1
+    if n < 1 or n > builtin::length chapter_names: screen_fragment {packet:"",}
+    else:
+        my title = (if forward: "→ " else: "← ") + "第%{n}章　" + chapter_names[n-1]
+        button key "change_chapter" (move_chapter {forward:forward,}) (\_ -> title)
+
+my book_destination(key: str, action: str, value: str, prefix: str, destination: str) =
+    if destination == "": screen_fragment {packet:"",}
+    else: button key action (work_text {text:value,}) (\_ -> prefix + flat destination)
 -- 三欄の内容は選択した ID から組み立てる。中央の固定は役割と一緒に移動する。
 my math_all = math_rows work.ext[24]
 my math_current = step_at(math_all, work.ext[25])
@@ -1681,6 +1744,29 @@ my math_buttons(group: str, ids: list str) =
         my item = button (group + "-%{i}") "math_go" (work_text {text:id,}) (\_ -> label)
         out + item.packet
     screen_fragment {packet:nodes,}
+
+my proof_way_back(group: str) =
+    my trail = lines_of work.ext[27]
+    my n = builtin::length trail
+    my nodes = (0..<n).fold "": \out i ->
+        if i == 0 or (i > 4 and i+1 < n): out
+        else:
+            my id = trail[i]
+            my step = step_at(math_all, id)
+            my title = (if i+1 == n: "↩ 起点　" else: "↩ ") + id + "　" + flat(step[1])
+            my item = button (group + "-%{i}") "math_retrace" (work_text {text:(i+1).show,}) (\_ -> title)
+            out + item.packet
+    screen_fragment {packet:nodes,}
+
+my proof_destination(key: str, command: str, prefix: str, id: str) =
+    my row = step_at(math_all, id)
+    my destination = if row[0] == "": "" else: id + "　" + row[1]
+    route_button(key, "math_command", command, prefix, destination)
+
+my inspected_refs = if current_set(work.stamp): work.refs else: ""
+my inspected_diff =
+    my (old, previous) = unpack_set work.base
+    if old == "" or not current_set(work.stamp): "" else: delta(previous, work.refs, work.ext[5])
 my expanded = if builtin::length state == 6 and not (pack_work(payload, "") == ""): indexed else: state
 my combined =
     if builtin::length expanded > 8: set_column(expanded, pack_work(payload, expanded[8]))
@@ -1708,9 +1794,9 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("study-route", book_here.list)
 
 \row("study-turn"){
-\button("study-prev", "find_math", work_text {text:book_here.back,})[前の項目]
+\book_destination("study-prev", "find_math", book_here.back, "← ", book_here.previousTitle)
 
-\button("study-next", "find_math", work_text {text:book_here.forward,})[次の項目]
+\book_destination("study-next", "find_math", book_here.forward, "→ ", book_here.nextTitle)
 }
 
 # 体系本文の現在地
@@ -1724,14 +1810,16 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("home-tree", math_view.detail)
 
 \row("study-edges"){
-\button("study-need", "pick_math", work_text {text:math_view.prerequisite,})[前提]
+\book_destination("study-need", "pick_math", math_view.prerequisite, "必要な定義・補題　", math_view.prerequisiteTitle)
 
-\button("study-pair", "pick_math", work_text {text:math_view.pair,})[証明・解答]
+\book_destination("study-pair", "pick_math", math_view.pair, "対応する項目　", math_view.pairTitle)
 
-\button("study-use", "pick_math", work_text {text:math_view.usedBy,})[利用先]
+\book_destination("study-use", "pick_math", math_view.usedBy, "利用先　", math_view.usedTitle)
 
-\button("study-return", "pick_math", work_text {text:"",})[現在地に戻る]
+\book_destination("study-return", "pick_math", "", "学習中の項目へ　", book_here.currentTitle)
 }
+
+\button("study-review", "queue_checks", additions {rows:math_view.task,})[参照した項目を復習順に追加]
 
 \editor("study-open", "「本文 ⇄ 原著」で下書きを切り替えられます。選んだ項目の出典は「数学的な参照」で確認できます。")
 
@@ -1761,16 +1849,18 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("math-status", math_mode(work.ext) + "　" + math_number + "\n" + math_label)
 
 \row("proof-navigation"){
-\button("math-back", "math_command", work_text {text:"戻る",})[← 戻る]
+\proof_destination("math-back", "戻る", "↩ 証明の履歴　", first(work.ext[27], "\n"))
 
-\button("math-forward", "math_command", work_text {text:"進む",})[進む →]
+\proof_destination("math-forward", "進む", "↪ 証明の履歴　", first(work.ext[28], "\n"))
 
-\button("proof-prev", "math_command", work_text {text:"前",})[前の一歩]
+\proof_destination("proof-prev", "前", "← 手順 ", math_destination(work.ext, false))
 
-\button("proof-next", "math_command", work_text {text:"次",})[次の一歩]
+\proof_destination("proof-next", "次", "→ 手順 ", math_destination(work.ext, true))
 }
 
-\editor("math-history", math_trail)
+\editor("math-history", "証明・コード・解説　" + math_trail)
+
+\proof_way_back("proof-return")
 
 \row("math-views"){
 \button("math-view-plan", "math_command", work_text {text:"計画",})[計画]
@@ -1924,6 +2014,16 @@ show_app combined: \f -> f.render manuscript::get()
 
 \editor("desk-labels", mode_of(work.ext) + "　" + layout_names.join " ｜ ")
 
+\editor("desk-outline", desk_overview)
+
+\editor("desk-outline-question", desk_topic)
+
+\editor("desk-outline-record", if work.ext[25] == "": desk_origin else: math_label + "\n" + math_state + "\n" + math_next + "\n使用　" + math_references + "\n候補　" + math_current[6] + "\n前提　" + math_current[10] + "\n利用先　" + (math_used_by.join "、"))
+
+\book_destination("route-study-home", "pick_math", "", "学習を再開　", book_here.currentTitle)
+
+\button("desk-outline-queue", "queue_checks", additions {rows:desk_overview + "　" + desk_topic,})[この観点で再読]
+
 \row("study-layout"){
 \button("study-source", "desk_swap", work_text {text:"本文・原著",})[本文 ⇄ 原著]
 
@@ -1939,15 +2039,15 @@ show_app combined: \f -> f.render manuscript::get()
 }
 
 \row("study-actions"){
-\button("study-earlier", "find_math", work_text {text:book_here.back,})[前へ]
+\book_destination("study-earlier", "find_math", book_here.back, "← ", book_here.previousTitle)
 
-\button("study-later", "find_math", work_text {text:book_here.forward,})[次へ]
+\book_destination("study-later", "find_math", book_here.forward, "→ ", book_here.nextTitle)
 
-\button("study-link", "pick_math", work_text {text:math_view.pair,})[証明・解答]
+\book_destination("study-link", "pick_math", math_view.pair, "対応する項目　", math_view.pairTitle)
 
-\button("study-base", "pick_math", work_text {text:math_view.prerequisite,})[前提]
+\book_destination("study-base", "pick_math", math_view.prerequisite, "必要な定義・補題　", math_view.prerequisiteTitle)
 
-\button("study-reset", "pick_math", work_text {text:"",})[現在地]
+\book_destination("study-reset", "pick_math", "", "学習中の項目へ　", book_here.currentTitle)
 }
 
 # 役割ごとの下書き
@@ -1985,23 +2085,25 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("math-order", math_view.list)
 
 \row("math-navigation"){
-\button("math-prev", "pick_math", work_text {text:math_view.back,})[前のカード]
+\book_destination("math-prev", "pick_math", math_view.back, "← ", math_view.previousTitle)
 
-\button("math-next", "pick_math", work_text {text:math_view.forward,})[次のカード]
+\book_destination("math-next", "pick_math", math_view.forward, "→ ", math_view.nextTitle)
 }
 
 \row("math-edges"){
-\button("math-prerequisite", "pick_math", work_text {text:math_view.prerequisite,})[最初の前提へ]
+\book_destination("math-prerequisite", "pick_math", math_view.prerequisite, "必要な定義・補題　", math_view.prerequisiteTitle)
 
-\button("math-use", "pick_math", work_text {text:math_view.usedBy,})[最初の利用先へ]
+\book_destination("math-use", "pick_math", math_view.usedBy, "利用先　", math_view.usedTitle)
 }
 
 # 本文の位置と出典
 \editor("math-detail", math_view.detail)
 
-\button("math-partner", "pick_math", work_text {text:math_view.pair,})[主張と証明・問と解答を往復]
+\book_destination("math-partner", "pick_math", math_view.pair, "対応する項目　", math_view.pairTitle)
 
 \button("math-review", "queue_checks", additions {rows:math_view.task,})[再読に追加]
+
+\book_destination("math-study-return", "pick_math", "", "学習中の項目へ　", book_here.currentTitle)
 
 # 学習と制作
 \editor("math-learning", "「知識をつなぐ」から学習順を選べます。")
@@ -2032,9 +2134,9 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("current", model.heading)
 
 \row("navigation"){
-\button("prev", "change_chapter", move_chapter {forward:false,})[前の章]
+\chapter_destination("prev", false)
 
-\button("next", "change_chapter", move_chapter {forward:true,})[次の章]
+\chapter_destination("next", true)
 }
 
 # 主張・前提・例・出典
@@ -2080,6 +2182,12 @@ show_app combined: \f -> f.render manuscript::get()
 
 \editor("math-resume", math_label + "\n" + math_next)
 
+\row("continue-steps"){
+\proof_destination("resume-previous", "戻る", "↩ 証明の履歴　", first(work.ext[27], "\n"))
+
+\proof_destination("resume-forward", "進む", "↪ 証明の履歴　", first(work.ext[28], "\n"))
+}
+
 # 再読する順に、1 行に 1 件
 \editor("remaining", remaining(work.queue, work.past))
 
@@ -2121,9 +2229,9 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("ref-search", work.ext[0], "ref_search")
 
 \row("ref-pages"){
-\button("ref-before", "ref_page", work_text {text:"前",})[前の24件]
+\range_button("ref-before", false, false, inspected_refs, work.ext)
 
-\button("ref-after", "ref_page", work_text {text:"次",})[次の24件]
+\range_button("ref-after", false, true, inspected_refs, work.ext)
 }
 
 \editor("used-here", used_here(work.stamp, work.refs, work.ext))
@@ -2132,9 +2240,9 @@ show_app combined: \f -> f.render manuscript::get()
 \editor("diff", changes(work.stamp, work.refs, work.base, work.ext))
 
 \row("diff-pages"){
-\button("diff-before", "ref_page", work_text {text:"前の差分",})[前の差分]
+\range_button("diff-before", true, false, inspected_diff, work.ext)
 
-\button("diff-after", "ref_page", work_text {text:"次の差分",})[次の差分]
+\range_button("diff-after", true, true, inspected_diff, work.ext)
 }
 
 # 証明への影響
