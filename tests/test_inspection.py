@@ -67,6 +67,21 @@ class Inspection(unittest.TestCase):
                     return node["value"]
         self.fail(key)
 
+    def buttons(self):
+        def walk(nodes):
+            for node in nodes:
+                if node["kind"] == "button":
+                    yield node["id"], node["title"]
+                yield from walk(node.get("children", []))
+        return dict(walk(self.frame["screen"]))
+
+    def click(self, key):
+        self.assertIn(key, self.buttons())
+        self.send("click", revision=self.frame["revision"], id=key)
+
+    def reopen(self):
+        self.send("resume", source=self.source, state=self.frame["state"])
+
     def reject_other_source(self):
         # Read back from the live VM after the rejected commands. No state
         # should have changed, even if a scan would have cleared the index.
@@ -132,6 +147,104 @@ class Inspection(unittest.TestCase):
                 self.send("resume", source=self.source, state=self.frame["state"])
                 self.assertEqual(self.value("queue").splitlines()[-2:], tasks)
                 self.assertEqual(self.value("math-used"), "A")
+
+    def test_proof_return_preserves_forward_path(self):
+        for name in APPS:
+            with self.subTest(app=name), self.session(name):
+                self.assertNotIn("proof-next", self.buttons())
+                for step in ("A", "B", "C", "D"):
+                    self.call("math_id", text=step)
+                    self.call("math_command", text="追加")
+                    self.call("math_position", text="位置" + step)
+                self.assertNotIn("proof-next", self.buttons())
+                self.assertIn("位置C", self.buttons()["proof-prev"])
+                self.click("math-back")
+                self.assertIn("位置A", self.buttons()["proof-return-1"])
+                self.click("proof-return-1")
+                self.assertNotIn("math-back", self.buttons())
+                self.assertNotIn("proof-prev", self.buttons())
+                self.assertIn("位置A", self.value("math-status"))
+                self.reopen()
+                for step in ("B", "C", "D"):
+                    self.assertIn("位置" + step, self.buttons()["resume-forward"])
+                    self.click("resume-forward")
+                    self.assertIn("位置" + step, self.value("math-status"))
+                self.assertNotIn("math-forward", self.buttons())
+                self.click("math-back")
+                self.click("proof-prev")
+                self.assertNotIn("resume-forward", self.buttons())
+                self.assertIn("位置B", self.value("math-status"))
+
+    def test_next_relation_and_reread(self):
+        with self.session("reading"):
+            self.assertNotIn("edge-next", self.buttons())
+            for i in (1, 2):
+                self.call("edit_start", text=f"左{i}")
+                self.call("edit_finish", text=f"右{i}")
+                self.call("edit_ground", text=f"根拠{i}")
+                self.call("connect", kind="条件差")
+            self.assertNotIn("edge-prev", self.buttons())
+            title = self.buttons()["edge-next"]
+            self.click("edge-next")
+            self.assertNotIn("edge-next", self.buttons())
+            self.reopen()
+            self.assertIn("2 ／ 2 件", self.value("home-links"))
+            self.click("route-original-a")
+            self.click("route-original-b")
+            queued = self.value("queue").splitlines()
+            self.assertEqual(len(queued), 2)
+            for item in queued:
+                self.assertIn(item, title)
+            self.click("edge-prev")
+            self.assertIn("1 ／ 2 件", self.value("home-links"))
+
+    def test_reference_and_difference_pages_have_separate_destinations(self):
+        with self.session("studio"):
+            for rev in ("1", "2"):
+                self.call(
+                    "report_resume", source=SOURCE, revision=rev, complete=True,
+                    findings="点検", refs="\n".join(
+                        f"entry:{i}\tv{rev}\t{i}行" for i in range(1, 26)
+                    ),
+                )
+                if rev == "1":
+                    self.call("compare_refs", action="比較元")
+            self.assertIn("25–25", self.buttons()["ref-after"])
+            self.click("ref-after")
+            self.assertNotIn("ref-after", self.buttons())
+            self.assertIn("1–24", self.buttons()["ref-before"])
+            self.assertIn("25–25", self.buttons()["diff-after"])
+            self.click("diff-after")
+            self.reopen()
+            self.assertIn("25–25", self.value("used-here"))
+            self.assertIn("25–25", self.value("diff"))
+            self.click("ref-before")
+            self.assertIn("1–24", self.value("used-here"))
+            self.assertIn("25–25", self.value("diff"))
+            self.call("ref_search", text="entry:25")
+            self.assertIn("1 ／ 1 件", self.value("used-here"))
+            self.assertFalse({"ref-before", "ref-after", "diff-before", "diff-after"}
+                             & self.buttons().keys())
+
+    def test_book_study_position_survives_detour(self):
+        with self.session("book"):
+            self.scan(SOURCE, body=BODY + r"""// book-card:two|one|資料B
+\definition:card_two {\strong[次の定義]}
+// book-end:card_two
+""")
+            self.assertNotIn("study-prev", self.buttons())
+            self.assertIn("次の定義", self.buttons()["study-next"])
+            self.click("study-next")
+            self.assertNotIn("study-next", self.buttons())
+            self.click("study-need")
+            self.reopen()
+            self.assertIn("次の定義", self.value("study-current"))
+            self.assertIn("最初の定義", self.value("home-tree"))
+            self.assertEqual(self.value("queue"), "")
+            self.click("study-review")
+            self.click("study-return")
+            self.assertIn("次の定義", self.value("home-tree"))
+            self.assertIn("最初の定義", self.value("queue"))
 
     def test_undo_moves_requeued_item_to_front(self):
         with self.session("studio"):

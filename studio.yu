@@ -308,7 +308,7 @@ my same_source(stamp: str, scanned: str, name: str) =
     if not (stamp == ""): source_of(stamp) == name
     else if scanned == "": true
     else: case (first(scanned, "\n")).split_once (name + "　"):
-        just ("", revision) -> not (revision.contains "　")
+        just (prefix, revision) -> prefix == "" and not (revision.contains "　")
         _ -> false
 
 my current_set(stamp: str) = not (stamp == "") and not (stamp.contains "\n未完了")
@@ -680,13 +680,11 @@ my math_history(ext: list str, back: bool) =
 my math_destination(ext: list str, forward: bool) =
     my ids = math_sequence ext
     my n = builtin::length ids
-    my $target = ""
-    for i in 0..<n:
-        if ids[i] == ext[25]:
-            if forward and i+1 < n: &target = ids[i+1]
-            else if not forward and 0 < i: &target = ids[i-1]
-            last
-    $target
+    (0..<n).fold "": \target i ->
+        if not (ids[i] == ext[25]): target
+        else if forward and i+1 < n: ids[i+1]
+        else if not forward and 0 < i: ids[i-1]
+        else: target
 
 my math_move(ext: list str, forward: bool) =
     my target = math_destination(ext, forward)
@@ -857,13 +855,13 @@ my changed_ids(previous: str, refs: str) =
             just _ -> out
     lines_of all
 
+-- 保存稿の step:A は登録した一歩 A にも対応する。他の種類の注記は区別する。
 my math_changes(ext: list str, stamp: str, base: str, refs: str) =
     my (old, previous) = unpack_set base
     if not current_set stamp or old == "" or previous == refs or ext[24] == "": ""
     else:
         my rows = math_rows ext[24]
         my changed = changed_ids(previous, refs)
-        -- 保存稿の step:A は登録した一歩 A にも対応する。他の種類の注記は区別する。
         my steps = nondet::list:
             my id = each: math_keys rows
             if not contains_id(changed, "step:" + id): nondet::reject()
