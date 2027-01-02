@@ -148,6 +148,68 @@ class Inspection(unittest.TestCase):
                 self.assertEqual(self.value("queue").splitlines()[-2:], tasks)
                 self.assertEqual(self.value("math-used"), "A")
 
+    def writing_map(self):
+        rev = "a" * 64
+        return (
+            f"Writing-1\t{SOURCE}\t{rev}\tB\tB A\tA B\n"
+            "A\t1-2\t補題\t-\t有限\t-\t-\t-\t-\n"
+            f"B\t3-4\t応用\tA\t有限\t再計算\tcalc.py:2-3@{rev}\tcheck.txt:1-1@{rev}\t例"
+        )
+
+    def test_writing_map_appends_and_reopens(self):
+        with self.session("studio"):
+            self.call("edit_next", text="見直す")
+            self.call("math_id", text="X")
+            self.call("math_command", text="追加")
+            self.call("math_proof", text="下書き")
+            self.scan(SOURCE, revision="a" * 64, body="// step: A\n\n// step: B\n")
+            self.send(
+                "edit", revision=self.frame["revision"], id="writing-map",
+                value=self.writing_map() + "\n",
+            )
+            self.reopen()
+            self.assertIn("選択　B", self.value("math-status"))
+            self.assertEqual(self.value("math-used"), "A")
+            self.assertEqual(self.value("math-writing-order"), "X B A")
+            self.assertEqual(self.value("math-reading-order"), "X A B")
+            self.assertEqual(self.value("math-revision"), "a" * 64)
+            self.assertIn("calc.py", self.value("math-usage"))
+            self.assertIn("check.txt", self.value("math-usage"))
+            self.assertEqual(self.value("next-task"), "見直す")
+            self.click("math-dependency-0")
+            self.assertIn("コードは任意", self.value("math-state"))
+            self.assertIn("証明を再読　B", self.value("math-impact"))
+            self.click("proof-prev")
+            self.assertIn("選択　X", self.value("math-status"))
+            self.assertIn("X　下書き", self.value("math-list"))
+
+    def test_writing_map_rejects_whole_batch(self):
+        with self.session("studio"):
+            data = self.writing_map()
+            self.report(SOURCE)
+            with self.assertRaisesRegex(ValueError, "版と異なります"):
+                self.call("math_import", text=data)
+            self.send("resume", source=self.source, state=[])
+            self.scan(SOURCE, revision="a" * 64)
+            saved = self.frame["state"]
+            for old, new in (
+                ("Writing-1", "Writing-2"), ("例", "例\t"), ("A B", "B"),
+                (SOURCE, OTHER), ("a" * 64, "b" * 64), ("B A", "B B"),
+                ("3-4", "4-3"), ("calc.py", "../calc.py"), ("check.txt", "/check.txt"),
+                ("応用\tA", "応用\tC"), ("応用\tA", "応用\tB"), ("\nB\t", "\nA\t"),
+            ):
+                with self.subTest(field=old):
+                    with self.assertRaises(ValueError):
+                        self.call("math_import", text=data.replace(old, new, 1))
+                    self.call("edit_next", text="")
+                    self.assertEqual(self.frame["state"], saved)
+            self.call("math_import", text=data)
+            saved = self.frame["state"]
+            with self.assertRaisesRegex(ValueError, "登録済み"):
+                self.call("math_import", text=data)
+            self.call("edit_next", text="")
+            self.assertEqual(self.frame["state"], saved)
+
     def test_proof_return_preserves_forward_path(self):
         for name in APPS:
             with self.subTest(app=name), self.session(name):
