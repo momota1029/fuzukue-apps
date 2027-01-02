@@ -162,10 +162,13 @@ class Inspection(unittest.TestCase):
             self.call("math_id", text="X")
             self.call("math_command", text="追加")
             self.call("math_proof", text="下書き")
+            # An unregistered ID in a draft order must not override the table.
+            self.call("math_order", text="B X")
+            self.call("math_schedule", text="A X")
             self.scan(SOURCE, revision="a" * 64, body="// step: A\n\n// step: B\n")
             self.send(
                 "edit", revision=self.frame["revision"], id="writing-map",
-                value=self.writing_map() + "\n",
+                value=(self.writing_map() + "\n").replace("\n", "\r\n"),
             )
             self.reopen()
             self.assertIn("選択　B", self.value("math-status"))
@@ -183,6 +186,21 @@ class Inspection(unittest.TestCase):
             self.assertIn("選択　X", self.value("math-status"))
             self.assertIn("X　下書き", self.value("math-list"))
 
+    def test_writing_map_dependency_chain(self):
+        with self.session("studio"):
+            ids = [f"A{i}" for i in range(200)]
+            order = " ".join(ids)
+            rows = [
+                f"{key}\t1-1\t補題\t{ids[i-1] if i else '-'}\t-\t-\t-\t-\t-"
+                for i, key in enumerate(ids)
+            ]
+            head = f"Writing-1\t{SOURCE}\t{'a' * 64}\tA0\t{order}\t{order}"
+            self.call("math_import", text="\n".join([head, *rows]))
+            self.reopen()
+            tasks = self.value("math-impact").splitlines()
+            self.assertEqual(len(tasks), len(ids))
+            self.assertIn("証明を再読　A199　", tasks[-1])
+
     def test_writing_map_rejects_whole_batch(self):
         with self.session("studio"):
             data = self.writing_map()
@@ -197,6 +215,8 @@ class Inspection(unittest.TestCase):
                 (SOURCE, OTHER), ("a" * 64, "b" * 64), ("B A", "B B"),
                 ("3-4", "4-3"), ("calc.py", "../calc.py"), ("check.txt", "/check.txt"),
                 ("応用\tA", "応用\tC"), ("応用\tA", "応用\tB"), ("\nB\t", "\nA\t"),
+                ("補題\t-", "補題\tB"), ("補題", "-"), ("応用\tA", "応用\tA A"),
+                ("例", "例\r"), ("計算", "計\r算"),
             ):
                 with self.subTest(field=old):
                     with self.assertRaises(ValueError):

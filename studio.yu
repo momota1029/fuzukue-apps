@@ -820,12 +820,13 @@ my math_reach(rows: list str, seeds: list str) =
     my $known = seeds.fold "" enqueue
     for i in 0..<builtin::length rows:
         my before = $known
-        my previous = lines_of before
         my added = rows.fold before: \out row ->
             my f = math_parts row
             my root = original_id f
-            my hit = (id_list f[5]).fold false (\yes id -> yes or contains_id(previous, id))
-            if hit or (not (root == "") and contains_id(previous, root)): enqueue(out, f[0])
+            -- 同じ走査で見つかった依存も使う。手入力で順序が逆のときだけ再走査する。
+            my known = "\n" + out + "\n"
+            my hit = (id_list f[5]).fold false (\yes id -> yes or known.contains("\n" + id + "\n"))
+            if hit or (not (root == "") and known.contains("\n" + root + "\n")): enqueue(out, f[0])
             else: out
         &known = added
         if before == added: last
@@ -834,14 +835,14 @@ my math_reach(rows: list str, seeds: list str) =
         my row = each: rows
         my id = math_key row
         if not contains_id(reached, id): nondet::reject()
-        id
+        row
 
 my math_tasks(rows: list str, seeds: list str) =
     my affected = math_reach(rows, seeds)
-    affected.fold "": \out id ->
-        my f = step_at(rows, id)
+    affected.fold "": \out row ->
+        my f = math_parts row
         my at = if f[1].trim == "": "" else: "　" + flat(f[1])
-        enqueue(out, "証明を再読　" + id + at)
+        enqueue(out, "証明を再読　" + f[0] + at)
 
 my changed_ids(previous: str, refs: str) =
     my changed = (lines_of refs).fold "": \out row ->
@@ -888,15 +889,16 @@ my math_summary(f: list str, view: str) =
 my math_overview(ext: list str) =
     my rows = math_rows ext[24]
     my view = proof_view ext
-    my order = math_sequence ext
     if ext[24] == "": "ID を入れて追加すると、ここに証明の流れが出ます。"
     else if view == "影響":
         my affected = math_tasks(rows, [ext[25]])
         "選択した一歩とその使用先\n" + affected
     else:
-        my items = order.map: \id ->
-            my mark = if id == ext[25]: "▶ " else: "  "
-            mark + math_summary(step_at(rows, id), view)
+        my ordered = if view == "構成" or view == "計画": (math_sequence ext).map (\id -> step_at(rows, id))
+            else: rows.map math_parts
+        my items = ordered.map: \f ->
+            my mark = if f[0] == ext[25]: "▶ " else: "  "
+            mark + math_summary(f, view)
         items.join "\n"
 
 my math_refs(ext: list str, stamp: str, refs: str) =
@@ -971,7 +973,7 @@ my writing_step(name: str, revision: str, row: str) =
     case cells:
         [id,span,title,used,conditions,plan,code,result,note] ->
             my valid_id = safe(id) and not (id == "-" or id.contains " " or id.contains "　")
-            if not valid_id or not writing_range(span) or not (cells.fold true (\ok s -> ok and field_ok s)):
+            if not valid_id or title == "-" or not writing_range(span) or not (cells.fold true (\ok s -> ok and field_ok s)):
                 builtin::abort "対応表の ID・本文の行・空欄を確認してください"
             else:
                 my log = if result == "-": "" else: "検算記録　" + writing_file(result)
@@ -981,14 +983,15 @@ my writing_step(name: str, revision: str, row: str) =
         _ -> builtin::abort "対応表は1件9欄です"
 
 my writing_map(ext: list str, stamp: str, raw_text: str) =
-    my text = (math_clean raw_text).trim
+    my normalized = ((math_clean raw_text).split "\r\n").join "\n"
+    my text = normalized.trim
     case text.split "\n":
         [head,..body] -> case head.split "\t":
             [format,name,revision,selected,schedule,outline] ->
                 my n = builtin::length body
                 my inspected = stamp == "" or first(stamp, "\n") == name + "\t" + revision
                 my scanned = ext[4] == "" or first(ext[4], "\n") == name + "　" + revision
-                if not (format == "Writing-1") or not (raw_text == text or raw_text == text + "\n"):
+                if not (format == "Writing-1") or not (normalized == text or normalized == text + "\n"):
                     builtin::abort "Writing-1 で始まる対応表全体を貼り付けてください"
                 else if not safe(name) or not field_ok(name) or not (name.ends_with ".yu") or not valid_sha(revision) or n < 1 or n > 200:
                     builtin::abort "原稿のパス・版と対応表の件数を確認してください"
@@ -996,25 +999,28 @@ my writing_map(ext: list str, stamp: str, raw_text: str) =
                     builtin::abort "点検・抽出した原稿のパスまたは版と異なります"
                 else:
                     my rows = body.map (\row -> writing_step(name, revision, row))
-                    my ids = math_keys rows
+                    my ids = rows.fold []: \seen row ->
+                        my f = math_parts row
+                        my deps = id_list f[5]
+                        if not (deps.join " " == f[5]) or not (deps.fold true (\good k -> good and contains_id(seen, k))):
+                            builtin::abort "使う ID は証明順で前の行から一度ずつ指定してください"
+                        else: seen + [f[0]]
                     -- id_list は重複を除く。件数と表記の両方を比べ、各 ID を一度だけ使う。
                     my valid_order = \s ->
                         my seq = id_list s
                         builtin::length seq == n and s == (seq.join " ") and seq.fold true (\ok k -> ok and contains_id(ids, k))
-                    my ready = rows.fold true: \ok row ->
-                        my f = math_parts row
-                        ok and ((id_list f[5]).fold true (\good k -> good and contains_id(ids, k) and not (f[0] == k)))
                     my prior_rows = math_rows ext[24]
                     my existing = math_keys prior_rows
-                    if not valid_order(schedule) or not valid_order(outline) or not ready or not contains_id(ids, selected):
+                    if not valid_order(schedule) or not valid_order(outline) or not contains_id(ids, selected):
                         builtin::abort "対応表の ID・依存先・順序を確認してください"
                     else if ids.fold false (\hit id -> hit or contains_id(existing, id)):
                         builtin::abort "同じ ID が登録済みです。作業メモを保持しました"
                     else:
                         my append_order = \prior incoming ->
-                            my old = id_list prior
-                            my rest = (existing + id_list incoming).fold (old.join "\n") enqueue
-                            (lines_of rest).join " "
+                            my old = (id_list prior).fold "": \out id ->
+                                if contains_id(ids, id): out
+                                else: enqueue(out, id)
+                            (lines_of(existing.fold old enqueue) + id_list incoming).join " "
                         my listed = set_field(ext, 34, append_order(ext[34], outline))
                         my ordered = set_field(listed, 36, append_order(ext[36], schedule))
                         my combined = (prior_rows + rows).join math_end
